@@ -1,0 +1,8 @@
+{
+  "root": "E:\\电影",
+  "port": 8000,
+  "dandanplay": {
+    "appId": "填你的 AppId",
+    "appSecret": "填你的 AppSecret"
+  }
+}

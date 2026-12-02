@@ -1,0 +1,520 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>片库</title>
+<style>
+  * { margin:0; padding:0; box-sizing:border-box; }
+  html, body {
+    width:100%; height:100%; overflow:hidden;
+    background:#0d1117; color:#e6edf3;
+    font-family:"Microsoft YaHei","PingFang SC","Noto Sans CJK SC",sans-serif;
+    -webkit-user-select:none; user-select:none;
+  }
+
+  /* ============ 列表视图 ============ */
+  #browser { display:flex; flex-direction:column; height:100%; }
+
+  header {
+    flex:0 0 auto; padding:26px 48px 18px;
+    border-bottom:1px solid #21262d;
+    background:linear-gradient(180deg,#161b22,#0d1117);
+  }
+  #crumbs { display:flex; flex-wrap:wrap; align-items:center; gap:6px; font-size:26px; }
+  #crumbs .c { color:#7d8590; }
+  #crumbs .c:last-child { color:#e6edf3; font-weight:600; }
+  #crumbs .sep { color:#30363d; margin:0 4px; }
+  #count { margin-top:8px; font-size:18px; color:#6e7681; }
+
+  #list {
+    flex:1 1 auto; overflow-y:auto; overflow-x:hidden;
+    padding:20px 40px 60px;
+    scroll-behavior:smooth;
+  }
+  #list::-webkit-scrollbar { width:10px; }
+  #list::-webkit-scrollbar-thumb { background:#30363d; border-radius:6px; }
+
+  .row {
+    display:flex; align-items:center; gap:22px;
+    padding:18px 24px; margin-bottom:8px;
+    border-radius:12px; border:3px solid transparent;
+    transition:background .12s, border-color .12s, transform .12s;
+    cursor:pointer;
+  }
+  .row .ico { font-size:32px; width:44px; text-align:center; flex:0 0 auto; }
+  .row .meta { flex:1 1 auto; min-width:0; }
+  .row .nm {
+    font-size:27px; line-height:1.35;
+    white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
+  }
+  .row .sub { font-size:17px; color:#6e7681; margin-top:4px; }
+  .row.focus {
+    background:#1f6feb22; border-color:#1f6feb;
+    transform:translateX(6px);
+  }
+  .row.focus .nm { color:#79c0ff; }
+  .row.focus .sub { color:#8b949e; }
+
+  /* ============ 播放视图 ============ */
+  #player {
+    position:fixed; inset:0; background:#000; display:none;
+    z-index:10;
+  }
+  #player.on { display:block; }
+
+  video {
+    width:100%; height:100%; background:#000; display:block;
+  }
+
+  #dmLayer {
+    position:absolute; inset:0; overflow:hidden;
+    pointer-events:none; z-index:2;
+  }
+  .dm {
+    position:absolute; left:0; white-space:nowrap;
+    font-size:42px; font-weight:600; line-height:1.2;
+    text-shadow:0 2px 4px rgba(0,0,0,.95), 0 0 8px rgba(0,0,0,.8);
+    will-change:transform;
+  }
+
+  #hud {
+    position:absolute; left:0; right:0; top:0; z-index:3;
+    padding:20px 32px;
+    background:linear-gradient(180deg,rgba(0,0,0,.85),transparent);
+    display:flex; align-items:center; gap:18px;
+    opacity:0; transition:opacity .25s; pointer-events:none;
+  }
+  #hud.show { opacity:1; }
+  #hud .title {
+    flex:1 1 auto; font-size:24px; color:#e6edf3;
+    white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
+  }
+  #hud .tag {
+    flex:0 0 auto; font-size:18px; padding:6px 14px;
+    border-radius:999px; background:#21262d; color:#8b949e;
+  }
+  #hud .tag.on { background:#238636; color:#fff; }
+
+  #tips {
+    position:absolute; left:0; right:0; bottom:0; z-index:3;
+    padding:16px 32px;
+    background:linear-gradient(0deg,rgba(0,0,0,.85),transparent);
+    font-size:18px; color:#8b949e;
+    display:flex; gap:26px; flex-wrap:wrap;
+    opacity:0; transition:opacity .25s; pointer-events:none;
+  }
+  #tips.show { opacity:1; }
+  #tips b { color:#e6edf3; font-weight:600; }
+
+  #loading {
+    position:absolute; inset:0; z-index:4;
+    display:none; align-items:center; justify-content:center;
+    background:#000; font-size:26px; color:#8b949e;
+  }
+  #loading.on { display:flex; }
+
+  #toast {
+    position:fixed; left:50%; bottom:120px; transform:translateX(-50%);
+    background:#161b22ee; border:1px solid #30363d;
+    padding:16px 30px; border-radius:12px; font-size:22px;
+    opacity:0; transition:opacity .3s; pointer-events:none; z-index:20;
+  }
+  #toast.show { opacity:1; }
+
+  #empty { padding:60px 40px; font-size:24px; color:#6e7681; line-height:1.8; }
+  #empty code { color:#79c0ff; background:#161b22; padding:2px 8px; border-radius:6px; }
+</style>
+</head>
+<body>
+
+<!-- ================= 列表 ================= -->
+<div id="browser">
+  <header>
+    <div id="crumbs"></div>
+    <div id="count"></div>
+  </header>
+  <div id="list"></div>
+</div>
+
+<!-- ================= 播放 ================= -->
+<div id="player">
+  <video id="video" playsinline preload="metadata"></video>
+  <div id="dmLayer"></div>
+  <div id="hud">
+    <div class="title" id="pTitle"></div>
+    <div class="tag" id="pDm">弹幕</div>
+  </div>
+  <div id="tips">
+    <span><b>确认/空格</b> 播放暂停</span>
+    <span><b>左右</b> 快退/快进 15s</span>
+    <span><b>上下</b> 音量</span>
+    <span><b>返回</b> 回到列表</span>
+    <span><b>[ ]</b> 弹幕偏移</span>
+    <span><b>字幕</b> 切字幕</span>
+  </div>
+  <div id="loading">加载中…</div>
+</div>
+
+<div id="toast"></div>
+
+<script>
+'use strict';
+
+const $ = s => document.querySelector(s);
+const video   = $('#video');
+const dmLayer = $('#dmLayer');
+const playerEl= $('#player');
+const browserEl=$('#browser');
+const listEl  = $('#list');
+const crumbsEl= $('#crumbs');
+const countEl = $('#count');
+const hudEl   = $('#hud');
+const tipsEl  = $('#tips');
+const toastEl = $('#toast');
+const loadingEl=$('#loading');
+
+let state = {
+  mode: 'list',       // list | play
+  path: '',
+  items: [],
+  focus: 0,
+  danmaku: [],
+  dmIndex: 0,
+  dmOffset: 0,
+  playing: null,      // 当前播放条目
+  trackBusy: [],      // 弹幕轨道占用时间
+  hudTimer: null,
+};
+
+/* ---------------- 工具 ---------------- */
+function toast(msg, ms = 1800) {
+  toastEl.textContent = msg;
+  toastEl.classList.add('show');
+  clearTimeout(toast._t);
+  toast._t = setTimeout(() => toastEl.classList.remove('show'), ms);
+}
+
+function api(url) {
+  return fetch(url).then(r => {
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    return r.json();
+  });
+}
+
+/* ---------------- 列表 ---------------- */
+async function loadDir(path) {
+  listEl.innerHTML = '<div id="empty">正在读取…</div>';
+  try {
+    const data = await api('/api/list?path=' + encodeURIComponent(path));
+    state.path = data.path;
+    state.items = data.items;
+    state.focus = 0;
+    // 把当前位置写进地址栏，刷新后不丢，也方便手机直接发链接
+    try {
+      const u = data.path ? '?path=' + encodeURIComponent(data.path) : location.pathname;
+      history.replaceState(null, '', u);
+    } catch (e) {}
+    renderCrumbs(data.crumbs);
+    renderList();
+  } catch (e) {
+    listEl.innerHTML = `<div id="empty">读取失败：${e.message}</div>`;
+  }
+}
+
+function renderCrumbs(crumbs) {
+  crumbsEl.innerHTML = crumbs.map((c, i) =>
+    `<span class="c">${escapeHtml(c.name)}</span>` +
+    (i < crumbs.length - 1 ? '<span class="sep">›</span>' : '')
+  ).join('');
+}
+
+function renderList() {
+  if (!state.items.length) {
+    listEl.innerHTML = `<div id="empty">
+      这个文件夹里没有视频。<br><br>
+      支持的格式：mp4 / mkv / avi / mov / ts / flv / webm / wmv<br>
+      提示：在服务端用 <code>--root</code> 指定片库目录。
+    </div>`;
+    countEl.textContent = '';
+    return;
+  }
+
+  const dirs = state.items.filter(i => i.type === 'dir').length;
+  const files = state.items.length - dirs;
+  countEl.textContent = `${dirs} 个文件夹 · ${files} 个视频`;
+
+  listEl.innerHTML = state.items.map((it, i) => `
+    <div class="row" data-i="${i}">
+      <div class="ico">${it.type === 'dir' ? '📁' : '🎬'}</div>
+      <div class="meta">
+        <div class="nm">${escapeHtml(it.name)}</div>
+        ${it.type === 'file' ? `<div class="sub">${it.sizeText}</div>` : ''}
+      </div>
+    </div>
+  `).join('');
+
+  setFocus(0, true);
+}
+
+function escapeHtml(s) {
+  return String(s).replace(/[&<>"']/g, c => ({
+    '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'
+  }[c]));
+}
+
+function setFocus(i, scroll) {
+  const rows = listEl.querySelectorAll('.row');
+  if (!rows.length) return;
+  i = Math.max(0, Math.min(i, rows.length - 1));
+  rows.forEach(r => r.classList.remove('focus'));
+  rows[i].classList.add('focus');
+  state.focus = i;
+  if (scroll !== false) {
+    rows[i].scrollIntoView({ block: 'center', behavior: 'smooth' });
+  }
+}
+
+function enterItem() {
+  const it = state.items[state.focus];
+  if (!it) return;
+  if (it.type === 'dir') {
+    loadDir(it.path);
+  } else {
+    play(it);
+  }
+}
+
+function goUp() {
+  if (!state.path) return;
+  const parent = state.path.split('/').slice(0, -1).join('/');
+  loadDir(parent);
+}
+
+/* ---------------- 播放 ---------------- */
+async function play(item) {
+  state.playing = item;
+  state.mode = 'play';
+  playerEl.classList.add('on');
+  loadingEl.classList.add('on');
+  $('#pTitle').textContent = item.name;
+  $('#pDm').textContent = '弹幕 0';
+  $('#pDm').classList.remove('on');
+
+  // 视频
+  video.src = '/api/stream?path=' + encodeURIComponent(item.path);
+  video.load();
+
+  // 弹幕
+  state.danmaku = [];
+  state.dmIndex = 0;
+  state.dmOffset = 0;
+  state.trackBusy = [];
+  dmLayer.innerHTML = '';
+
+  try {
+    const d = await api('/api/danmaku?path=' + encodeURIComponent(item.path));
+    state.danmaku = d.items || [];
+    const info = d.info || {};
+
+    if (state.danmaku.length) {
+      $('#pDm').classList.add('on');
+      if (d.source === 'local') {
+        $('#pDm').textContent = '弹幕 ' + state.danmaku.length + ' · 本地';
+      } else if (d.source === 'cache') {
+        $('#pDm').textContent = '弹幕 ' + state.danmaku.length + ' · 已缓存';
+      } else {
+        const tag = [info.animeTitle, info.episodeTitle].filter(Boolean).join(' ');
+        $('#pDm').textContent = '弹幕 ' + state.danmaku.length;
+        if (tag) toast('弹幕已匹配：' + tag, 3000);
+      }
+    } else {
+      $('#pDm').classList.remove('on');
+      $('#pDm').textContent = info.reason ? '无弹幕' : '弹幕 0';
+      if (info.reason) toast(info.reason, 3200);
+    }
+  } catch (e) {
+    $('#pDm').textContent = '弹幕不可用';
+  }
+
+  video.play().catch(() => {});
+  showHud();
+}
+
+function exitPlayer() {
+  video.pause();
+  video.removeAttribute('src');
+  video.load();
+  state.mode = 'list';
+  state.playing = null;
+  playerEl.classList.remove('on');
+  dmLayer.innerHTML = '';
+  clearTimeout(hudTimer);
+  setFocus(state.focus);
+}
+
+video.addEventListener('loadeddata', () => loadingEl.classList.remove('on'));
+video.addEventListener('waiting', () => {});
+video.addEventListener('error', () => {
+  loadingEl.classList.remove('on');
+  toast('这个格式电视可能解不了，试试转成 MP4 (H.264)', 4000);
+});
+
+/* ---------------- 弹幕渲染 ---------------- */
+const DM_LINE_H = 58;
+let dmTimer = null;
+
+function startDanmaku() {
+  stopDanmaku();
+  dmTimer = setInterval(tickDanmaku, 80);
+}
+
+function stopDanmaku() {
+  if (dmTimer) clearInterval(dmTimer);
+  dmTimer = null;
+}
+
+function tickDanmaku() {
+  if (video.paused || !state.danmaku.length) return;
+
+  const now = video.currentTime + state.dmOffset;
+  const W = dmLayer.clientWidth;
+  const H = dmLayer.clientHeight;
+  const maxTrack = Math.max(1, Math.floor((H * 0.55) / DM_LINE_H));
+
+  while (state.dmIndex < state.danmaku.length &&
+         state.danmaku[state.dmIndex].time <= now) {
+    const d = state.danmaku[state.dmIndex++];
+    if (d.time < now - 1.5) continue;   // 快进跳过过期的
+
+    const el = document.createElement('div');
+    el.className = 'dm';
+    el.textContent = d.text;
+    el.style.color = d.color || '#ffffff';
+
+    // 模式 4/5 为底部/顶部固定，这里统一做滚动
+    const t = performance.now();
+    const idx = pickTrack(maxTrack, t);
+    el.style.top = (idx * DM_LINE_H + 16) + 'px';
+    dmLayer.appendChild(el);
+
+    const w = el.offsetWidth;
+    const dist = W + w;
+    const dur = 9000;
+
+    el.animate(
+      [{ transform: `translateX(${W}px)` },
+       { transform: `translateX(-${w}px)` }],
+      { duration: dur, easing: 'linear', fill: 'forwards' }
+    );
+    setTimeout(() => el.remove(), dur + 200);
+  }
+}
+
+function pickTrack(maxTrack, t) {
+  // 找一个空着的轨道；全忙就随机
+  for (let i = 0; i < maxTrack; i++) {
+    if (!state.trackBusy[i] || state.trackBusy[i] < t) {
+      state.trackBusy[i] = t + 900;  // 同轨间隔
+      return i;
+    }
+  }
+  return Math.floor(Math.random() * maxTrack);
+}
+
+/* ---------------- HUD ---------------- */
+function showHud() {
+  hudEl.classList.add('show');
+  tipsEl.classList.add('show');
+  clearTimeout(state.hudTimer);
+  state.hudTimer = setTimeout(() => {
+    hudEl.classList.remove('show');
+    tipsEl.classList.remove('show');
+  }, 4500);
+}
+
+/* ---------------- 按键 ---------------- */
+document.addEventListener('keydown', e => {
+  const k = e.key;
+  const code = e.keyCode;
+
+  // 遥控器返回键在各家浏览器里不统一，全兜住
+  const isBack = k === 'Escape' || k === 'GoBack' || k === 'BrowserBack' ||
+                 k === 'Backspace' || code === 461 || code === 10009 || code === 8;
+
+  if (state.mode === 'list') {
+    if (k === 'ArrowDown')  { e.preventDefault(); setFocus(state.focus + 1); }
+    else if (k === 'ArrowUp'){ e.preventDefault(); setFocus(state.focus - 1); }
+    else if (k === 'ArrowRight' || k === 'Enter') { e.preventDefault(); enterItem(); }
+    else if (k === 'ArrowLeft' || isBack) { e.preventDefault(); goUp(); }
+    return;
+  }
+
+  /* ---- 播放中 ---- */
+  if (isBack) {
+    e.preventDefault();
+    stopDanmaku();
+    dmLayer.innerHTML = '';
+    exitPlayer();
+    return;
+  }
+  if (k === ' ' || k === 'Enter') {
+    e.preventDefault();
+    video.paused ? video.play() : video.pause();
+    showHud();
+  } else if (k === 'ArrowRight') {
+    e.preventDefault();
+    video.currentTime = Math.min(video.duration || 1e9, video.currentTime + 15);
+    showHud();
+  } else if (k === 'ArrowLeft') {
+    e.preventDefault();
+    video.currentTime = Math.max(0, video.currentTime - 15);
+    showHud();
+  } else if (k === 'ArrowUp') {
+    e.preventDefault();
+    video.volume = Math.min(1, video.volume + 0.1);
+    toast('音量 ' + Math.round(video.volume * 100) + '%');
+  } else if (k === 'ArrowDown') {
+    e.preventDefault();
+    video.volume = Math.max(0, video.volume - 0.1);
+    toast('音量 ' + Math.round(video.volume * 100) + '%');
+  } else if (k === '[') {
+    state.dmOffset -= 1;
+    toast('弹幕偏移 ' + state.dmOffset.toFixed(0) + 's');
+  } else if (k === ']') {
+    state.dmOffset += 1;
+    toast('弹幕偏移 +' + state.dmOffset.toFixed(0) + 's');
+  } else if (k === 't' || k === 'T') {
+    const tracks = video.textTracks;
+    let cur = -1;
+    for (let i = 0; i < tracks.length; i++) if (tracks[i].mode === 'showing') cur = i;
+    for (let i = 0; i < tracks.length; i++) tracks[i].mode = 'disabled';
+    if (tracks.length) tracks[(cur + 1) % (tracks.length + 1)] &&
+      (tracks[(cur + 1) % (tracks.length + 1)].mode = 'showing');
+    toast('字幕切换');
+  }
+  showHud();
+});
+
+video.addEventListener('click', () => {
+  video.paused ? video.play() : video.pause();
+  showHud();
+});
+video.addEventListener('play', () => { startDanmaku(); showHud(); });
+video.addEventListener('pause', () => { stopDanmaku(); showHud(); });
+video.addEventListener('seeked', () => {
+  // 跳转后重置弹幕游标
+  const now = video.currentTime + state.dmOffset;
+  let i = 0;
+  while (i < state.danmaku.length && state.danmaku[i].time < now) i++;
+  state.dmIndex = i;
+  state.trackBusy = [];
+  dmLayer.innerHTML = '';
+});
+
+/* ---------------- 启动 ---------------- */
+const startPath = new URLSearchParams(location.search).get('path') || '';
+loadDir(startPath);
+</script>
+</body>
+</html>
